@@ -24,6 +24,29 @@ import { cleanText, firstHeading, MAX_README_CHARS, summarize } from './summary'
 
 const CHUNK_BYTES = 800_000;
 const BATCH_LIMIT = 400;
+const PARALLEL = 5;
+
+/** Runs `task` for 0..count-1 with a few in flight at once, stopping at the first failure. */
+async function inParallel(count: number, task: (index: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < count) {
+      const index = next;
+      next += 1;
+      try {
+        await task(index);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  // Wait for every worker so no write is still in flight when a failed upload is cleaned up.
+  const results = await Promise.allSettled(Array.from({ length: Math.min(PARALLEL, count) }, worker));
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failure) throw failure.reason;
+}
 
 function store(): Firestore {
   if (!db) throw new Error('Firebase is not configured yet.');
@@ -109,11 +132,13 @@ export const api = {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const chunks = Math.max(1, Math.ceil(bytes.length / CHUNK_BYTES));
       try {
-        for (let i = 0; i < chunks; i += 1) {
+        let done = 0;
+        await inParallel(chunks, async (i) => {
           const part = bytes.slice(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES);
           await setDoc(chunkRef(slug, id, i), { data: Bytes.fromUint8Array(part) });
-          onProgress(((i + 1) / chunks) * 100);
-        }
+          done += 1;
+          onProgress((done / chunks) * 100);
+        });
       } catch (error) {
         await removeChunks(slug, [{ id, chunks }]).catch(() => undefined);
         throw error;
@@ -174,13 +199,12 @@ export const api = {
   /** Reads a file's chunks back and joins them into one Blob. */
   readFile: (slug: string, file: ProjectFile) =>
     guard(async () => {
-      const parts = await Promise.all(
-        Array.from({ length: file.chunks }, async (_, i) => {
-          const snapshot = await getDoc(chunkRef(slug, file.id, i));
-          if (!snapshot.exists()) throw new Error(`${file.name} is incomplete in storage.`);
-          return (snapshot.data().data as Bytes).toUint8Array();
-        }),
-      );
+      const parts: Uint8Array[] = new Array(file.chunks);
+      await inParallel(file.chunks, async (i) => {
+        const snapshot = await getDoc(chunkRef(slug, file.id, i));
+        if (!snapshot.exists()) throw new Error(`${file.name} is incomplete in storage.`);
+        parts[i] = (snapshot.data().data as Bytes).toUint8Array();
+      });
       return new Blob(parts as BlobPart[], { type: file.contentType });
     }),
 };

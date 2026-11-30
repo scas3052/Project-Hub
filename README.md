@@ -13,7 +13,7 @@ Spark plan, which needs no billing card. There is no server of your own.
 - **Open or create by link.** Type a name on the home page. If nothing exists at that link yet, you create the project there.
 - **README.** Write it in Markdown with a live preview, or load a `README.md` file. Tables, task lists, code highlighting and the
   usual GitHub HTML (centered logos, `<details>`, `<kbd>`) all work.
-- **Files.** Drag and drop any file type, up to 10 MB each. Each file can be opened, downloaded or deleted. Uploading a file with the same name replaces the old one.
+- **Files.** Drag and drop any file type, up to 100 MB each. Each file can be opened, downloaded or deleted. Uploading a file with the same name replaces the old one.
 - **Links to files.** In the README, refer to an attached file by its name, such as `![screenshot](screenshot.png)` or `[slides](deck.pptx)`, and it points at the attached file.
 - **Share.** Use **Copy link** on a project page.
 - **All projects.** The home page lists every project, with a filter.
@@ -40,7 +40,7 @@ Spark plan, which needs no billing card. There is no server of your own.
    | `VITE_FIREBASE_PROJECT_ID` | `projectId` |
    | `VITE_FIREBASE_APP_ID` | `appId` |
 
-   Optional: `VITE_MAX_UPLOAD_MB` (default 10) and `BASE_PATH` (only for a custom domain, set it to `/`).
+   Optional: `VITE_MAX_UPLOAD_MB` (default 100) and `BASE_PATH` (only for a custom domain, set it to `/`).
 4. Push to `main` or run **Actions › Deploy to GitHub Pages › Run workflow**. The site appears at
    `https://<user>.github.io/<repo>/`.
 
@@ -57,10 +57,12 @@ npm run dev
 ## Things to know
 
 - **Free-plan limits.** Firestore Spark includes 1 GiB stored, 50,000 reads and 20,000 writes per day. A file is split into
-  roughly 800 KB pieces, one read or write each, so a 10 MB file costs about 13. When a daily limit is reached, Firestore
-  refuses requests until it resets; it never charges you on the Spark plan.
-- **Why 10 MB.** Firestore has no file storage on the free plan (Cloud Storage for Firebase needs the paid Blaze plan), so
-  attachments are stored as Firestore documents. Raise `VITE_MAX_UPLOAD_MB` if you accept slower, heavier uploads.
+  roughly 800 KB pieces, one read or write each, so a 100 MB file costs about 125 writes to upload and 125 reads each time it
+  is opened or downloaded. The 1 GiB total is the real ceiling: about ten 100 MB files fill it. When a daily limit is
+  reached, Firestore refuses requests until it resets; it never charges you on the Spark plan.
+- **Large files.** Cloud Storage for Firebase needs the paid Blaze plan, so attachments are stored as Firestore documents.
+  The default limit is 100 MB per file (`VITE_MAX_UPLOAD_MB`). Big files take a while to upload, and opening one downloads
+  it fully first. If an upload fails midway, the pieces already written are removed.
 - **Open access.** The Firebase config is in the published site and the rules allow anyone to write, so anyone who finds the
   site can change or delete data. Don't store anything private. To restrict editing you would add Firebase Authentication and
   tighten `firestore.rules`.
