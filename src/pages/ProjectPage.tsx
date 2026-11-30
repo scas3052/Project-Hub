@@ -13,10 +13,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { Project, ProjectDraft, ProjectFile } from '../types';
+import type { LinkedFile, Project, ProjectDraft, ProjectFile } from '../types';
 import { api } from '../lib/api';
-import { useConfig } from '../lib/config';
-import { EditCancelled, useEditKey } from '../lib/edit-key';
+import { BASE, MAX_UPLOAD_MB } from '../lib/config';
+import { useLinkedFiles } from '../lib/file-urls';
 import { formatBytes, fullDate, plural, timeAgo } from '../lib/format';
 import { isValidSlug, toSlug } from '../lib/slug';
 import { starterReadme, titleFromSlug } from '../lib/starter';
@@ -104,8 +104,6 @@ export function ProjectPage() {
 /* ------------------------------------------------------------------ create */
 
 function CreateProject({ slug, onCreated }: { slug: string; onCreated: (project: Project) => void }) {
-  const config = useConfig();
-  const { withKey } = useEditKey();
   const toast = useToast();
   const uploader = useUploader(slug);
   const [draft, setDraft] = useState<ProjectDraft>({ title: '', description: '', readme: starterReadme(slug) });
@@ -117,12 +115,9 @@ function CreateProject({ slug, onCreated }: { slug: string; onCreated: (project:
   }, [slug]);
 
   // Lets the README preview show images and links that point at files not uploaded yet.
-  const [previewFiles, setPreviewFiles] = useState<ProjectFile[]>([]);
+  const [previewFiles, setPreviewFiles] = useState<LinkedFile[]>([]);
   useEffect(() => {
-    const files = queue.map((file, i) => {
-      const url = URL.createObjectURL(file);
-      return { id: `q${i}`, name: file.name, pathname: '', url, downloadUrl: url, size: file.size, contentType: file.type, uploadedAt: '' };
-    });
+    const files = queue.map((file) => ({ name: file.name, url: URL.createObjectURL(file) }));
     setPreviewFiles(files);
     return () => files.forEach((file) => URL.revokeObjectURL(file.url));
   }, [queue]);
@@ -130,16 +125,13 @@ function CreateProject({ slug, onCreated }: { slug: string; onCreated: (project:
   async function create() {
     setBusy(true);
     try {
-      const project = await withKey(async (key) => {
-        const saved = (await api.save(slug, { ...draft, title: draft.title.trim() || titleFromSlug(slug) }, key)).project;
-        if (!queue.length) return saved;
-        return (await uploader.run(queue, key)) ?? saved;
-      });
+      const saved = (await api.save(slug, { ...draft, title: draft.title.trim() || titleFromSlug(slug) })).project;
+      const project = queue.length ? ((await uploader.run(queue)) ?? saved) : saved;
       toast('Project created');
       window.scrollTo({ top: 0 });
       onCreated(project);
     } catch (error) {
-      if (!(error instanceof EditCancelled)) toast(errorText(error), 'error');
+      toast(errorText(error), 'error');
     } finally {
       setBusy(false);
     }
@@ -190,7 +182,7 @@ function CreateProject({ slug, onCreated }: { slug: string; onCreated: (project:
         <div className="field">
           <span>Files</span>
           <UploadZone
-            maxUploadMb={config.maxUploadMb}
+            maxUploadMb={MAX_UPLOAD_MB}
             disabled={busy}
             onFiles={(files) => setQueue((current) => [...current, ...files])}
           />
@@ -236,8 +228,6 @@ function CreateProject({ slug, onCreated }: { slug: string; onCreated: (project:
 type ViewProps = { project: Project; onChange: (project: Project) => void; onDeleted: () => void };
 
 function ProjectView({ project, onChange, onDeleted }: ViewProps) {
-  const config = useConfig();
-  const { withKey } = useEditKey();
   const toast = useToast();
   const uploader = useUploader(project.slug);
   const picker = useRef<HTMLInputElement>(null);
@@ -248,7 +238,8 @@ function ProjectView({ project, onChange, onDeleted }: ViewProps) {
   const [busyFile, setBusyFile] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const link = `${window.location.origin}/${project.slug}`;
+  const linkedFiles = useLinkedFiles(project.slug, project.files, editing ? draft.readme : project.readme);
+  const link = `${window.location.origin}${BASE}${project.slug}`;
   const totalSize = project.files.reduce((sum, f) => sum + f.size, 0);
   const dirty =
     editing &&
@@ -285,12 +276,12 @@ function ProjectView({ project, onChange, onDeleted }: ViewProps) {
     if (saving) return;
     setSaving(true);
     try {
-      const updated = await withKey((key) => api.save(project.slug, draft, key));
+      const updated = await api.save(project.slug, draft);
       onChange(updated.project);
       setEditing(false);
       toast('Saved');
     } catch (error) {
-      if (!(error instanceof EditCancelled)) toast(errorText(error), 'error');
+      toast(errorText(error), 'error');
     } finally {
       setSaving(false);
     }
@@ -299,7 +290,7 @@ function ProjectView({ project, onChange, onDeleted }: ViewProps) {
   async function addFiles(files: File[]) {
     setUploading(true);
     try {
-      const updated = await withKey((key) => uploader.run(files, key));
+      const updated = await uploader.run(files);
       if (updated) {
         onChange(updated);
         toast(`${plural(files.length, 'file')} added`);
@@ -307,7 +298,7 @@ function ProjectView({ project, onChange, onDeleted }: ViewProps) {
         toast('No files were uploaded.', 'error');
       }
     } catch (error) {
-      if (!(error instanceof EditCancelled)) toast(errorText(error), 'error');
+      toast(errorText(error), 'error');
     } finally {
       setUploading(false);
     }
@@ -317,11 +308,11 @@ function ProjectView({ project, onChange, onDeleted }: ViewProps) {
     if (!window.confirm(`Delete ${file.name}? This can't be undone.`)) return;
     setBusyFile(file.id);
     try {
-      const updated = await withKey((key) => api.deleteFile(project.slug, file.id, key));
+      const updated = await api.deleteFile(project.slug, file.id);
       onChange(updated.project);
       toast(`${file.name} deleted`);
     } catch (error) {
-      if (!(error instanceof EditCancelled)) toast(errorText(error), 'error');
+      toast(errorText(error), 'error');
     } finally {
       setBusyFile(null);
     }
@@ -330,11 +321,11 @@ function ProjectView({ project, onChange, onDeleted }: ViewProps) {
   async function deleteProject() {
     if (!window.confirm(`Delete the whole project /${project.slug} and all its files? This can't be undone.`)) return;
     try {
-      await withKey((key) => api.deleteProject(project.slug, key));
+      await api.deleteProject(project.slug);
       toast('Project deleted');
       onDeleted();
     } catch (error) {
-      if (!(error instanceof EditCancelled)) toast(errorText(error), 'error');
+      toast(errorText(error), 'error');
     }
   }
 
@@ -417,9 +408,9 @@ function ProjectView({ project, onChange, onDeleted }: ViewProps) {
                 }}
               />
             </div>
-            <FileTable files={project.files} onDelete={deleteFile} busyId={busyFile} />
+            <FileTable slug={project.slug} files={project.files} onDelete={deleteFile} busyId={busyFile} />
             <UploadProgress items={uploader.items} />
-            <UploadZone maxUploadMb={config.maxUploadMb} disabled={uploading} onFiles={(files) => void addFiles(files)} />
+            <UploadZone maxUploadMb={MAX_UPLOAD_MB} disabled={uploading} onFiles={(files) => void addFiles(files)} />
           </section>
 
           <section className="panel readme-panel" aria-labelledby="readme-title">
@@ -437,11 +428,11 @@ function ProjectView({ project, onChange, onDeleted }: ViewProps) {
               <ReadmeEditor
                 value={draft.readme}
                 onChange={(readme) => setDraft({ ...draft, readme })}
-                files={project.files}
+                files={linkedFiles}
                 onSaveShortcut={save}
               />
             ) : (
-              <Markdown source={project.readme} files={project.files} />
+              <Markdown source={project.readme} files={linkedFiles} />
             )}
           </section>
         </div>

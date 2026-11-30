@@ -1,74 +1,85 @@
 # Project Hub
 
 A small website that keeps all your projects in one place. Each project has its own link, like
-`your-site.vercel.app/my-project`, with a README and the files you attach: documents, code, slides or zip files.
+`your-site/my-project`, with a README and the files you attach: documents, code, slides or zip files.
 
-There are no accounts and no login. Anyone with a project's link can view it.
+There are no accounts and no login. Anyone with the site's link can view, create, edit and delete projects.
+
+The site is built and published to **GitHub Pages** by GitHub Actions. Data lives in **Firebase Firestore** on the free
+Spark plan, which needs no billing card. There is no server of your own.
 
 ## What it does
 
 - **Open or create by link.** Type a name on the home page. If nothing exists at that link yet, you create the project there.
 - **README.** Write it in Markdown with a live preview, or load a `README.md` file. Tables, task lists, code highlighting and the
   usual GitHub HTML (centered logos, `<details>`, `<kbd>`) all work.
-- **Files.** Drag and drop any file type. Each file can be opened, downloaded or deleted. Uploading a file with the same name replaces the old one.
+- **Files.** Drag and drop any file type, up to 10 MB each. Each file can be opened, downloaded or deleted. Uploading a file with the same name replaces the old one.
 - **Links to files.** In the README, refer to an attached file by its name, such as `![screenshot](screenshot.png)` or `[slides](deck.pptx)`, and it points at the attached file.
 - **Share.** Use **Copy link** on a project page.
 - **All projects.** The home page lists every project, with a filter.
 
-## Deploy on Vercel (free)
+## Set it up
 
-1. Put this folder in a GitHub repository, or run `npx vercel` inside it.
-2. In Vercel choose **Add New › Project**, import the repository and click **Deploy**. Vercel detects Vite, so keep the default settings.
-3. In the new project open **Storage › Create › Blob** and:
-   - set access to **Public**;
-   - tick **Add a read-write token env var to this connection** (this adds `BLOB_READ_WRITE_TOKEN`);
-   - create the store.
-4. Open **Deployments**, then **⋯ › Redeploy** on the latest deployment.
+### 1. Create the Firebase project
 
-If storage isn't connected yet, the site shows these same steps instead of the app.
+1. In the [Firebase console](https://console.firebase.google.com) choose **Add project** (the free **Spark** plan is enough; skip Analytics).
+2. Open **Build › Firestore Database › Create database**, pick a location and start in **production mode**.
+3. In the database's **Rules** tab, paste the contents of [`firestore.rules`](./firestore.rules) and **Publish**.
+4. Open **Project settings › General › Your apps**, add a **Web app** (`</>`), and copy the `firebaseConfig` values. You do not need Firebase Hosting.
 
-## Optional settings
+### 2. Deploy with GitHub Actions
 
-Add these under **Settings › Environment Variables**, then redeploy.
+1. Push this folder to a GitHub repository whose default branch is `main`.
+2. In the repository open **Settings › Pages** and set **Source** to **GitHub Actions**.
+3. Open **Settings › Secrets and variables › Actions › Variables** and add these **repository variables** (not secrets; the web config is public by design):
 
-| Name | What it does |
-| --- | --- |
-| `EDIT_KEY` | When set, creating, editing, uploading and deleting ask for this key once on each device. Viewing stays open to everyone. |
-| `MAX_UPLOAD_MB` | Largest single file you can attach. Default: 100. |
+   | Variable | From `firebaseConfig` |
+   | --- | --- |
+   | `VITE_FIREBASE_API_KEY` | `apiKey` |
+   | `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` |
+   | `VITE_FIREBASE_PROJECT_ID` | `projectId` |
+   | `VITE_FIREBASE_APP_ID` | `appId` |
 
-Without `EDIT_KEY`, anyone who opens the site can also change or delete projects.
+   Optional: `VITE_MAX_UPLOAD_MB` (default 10) and `BASE_PATH` (only for a custom domain, set it to `/`).
+4. Push to `main` or run **Actions › Deploy to GitHub Pages › Run workflow**. The site appears at
+   `https://<user>.github.io/<repo>/`.
 
-## Free tier
+If the variables are missing, the site shows a setup screen instead of the app.
 
-On Vercel's free Hobby plan, Blob includes 1 GB of storage, 10 GB of downloads, 10,000 simple operations and 2,000 advanced
-operations each month. If you go over a limit, Vercel blocks Blob until the 30-day period resets; it does not charge you.
-Saving a project or adding files uses a few advanced operations, and viewing uses only simple ones. The Hobby plan is for
-personal, non-commercial use. Check Vercel's pricing page for the current numbers.
+## Run it on your computer
+
+```bash
+npm install
+cp .env.example .env.local   # then fill in the VITE_FIREBASE_* values
+npm run dev
+```
+
+## Things to know
+
+- **Free-plan limits.** Firestore Spark includes 1 GiB stored, 50,000 reads and 20,000 writes per day. A file is split into
+  roughly 800 KB pieces, one read or write each, so a 10 MB file costs about 13. When a daily limit is reached, Firestore
+  refuses requests until it resets; it never charges you on the Spark plan.
+- **Why 10 MB.** Firestore has no file storage on the free plan (Cloud Storage for Firebase needs the paid Blaze plan), so
+  attachments are stored as Firestore documents. Raise `VITE_MAX_UPLOAD_MB` if you accept slower, heavier uploads.
+- **Open access.** The Firebase config is in the published site and the rules allow anyone to write, so anyone who finds the
+  site can change or delete data. Don't store anything private. To restrict editing you would add Firebase Authentication and
+  tighten `firestore.rules`.
+- **Attached HTML files** are shown as plain text when opened, so they can't run scripts on your site.
 
 ## How data is stored
 
 ```
-index.json                               list of projects shown on the home page
-projects/<link>/project.json             title, description, README and the file list
-projects/<link>/files/<id>/<file name>   the attached files
+summaries/{link}                list of projects shown on the home page
+projects/{link}                 title, description, README and the file list
+projects/{link}/chunks/{id}_{n} the bytes of each attached file, in pieces
 ```
-
-Attached files are public blobs: anyone who has a file's URL can download it, so don't upload passwords or keys.
-
-## Run it on your computer (optional)
-
-```bash
-npm install
-npm run dev
-```
-
-Without a Blob token, files are saved in a local `.data/` folder. To use your real Blob store instead, run
-`npx vercel env pull .env.local` first.
 
 ## Code map
 
 | Path | Purpose |
 | --- | --- |
 | `src/` | The website (React + Vite) |
-| `api/index.ts` | The one Vercel Function that reads and writes storage |
-| `vercel.json` | Sends every page link to the website so project links work on reload |
+| `src/lib/api.ts` | All reads and writes to Firestore |
+| `src/lib/firebase.ts` | Firebase setup from the `VITE_FIREBASE_*` values |
+| `firestore.rules` | Security rules to publish in Firebase |
+| `.github/workflows/deploy.yml` | Builds the site and publishes it to GitHub Pages |

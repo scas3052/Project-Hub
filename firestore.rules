@@ -1,0 +1,21 @@
+rules_version = '2';
+
+// Project Hub has no logins, so anyone who has the site's link can read and change data.
+// The rules only limit which paths exist and keep the stored shapes sane.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /summaries/{slug} {
+      allow read, write: if true;
+    }
+
+    match /projects/{slug} {
+      allow read, write: if true;
+
+      match /chunks/{chunk} {
+        allow read: if true;
+        allow create, update: if request.resource.data.keys().hasOnly(['data']);
+        allow delete: if true;
+      }
+    }
+  }
+}

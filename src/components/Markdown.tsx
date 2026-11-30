@@ -2,10 +2,10 @@ import { useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import DOMPurify from 'dompurify';
-import type { ProjectFile } from '../types';
+import type { LinkedFile } from '../types';
 import { highlight } from './prism';
 
-type Props = { source: string; files?: ProjectFile[] };
+type Props = { source: string; files?: LinkedFile[] };
 
 /* --------------------------------------------------------- file references */
 
@@ -13,7 +13,7 @@ type Props = { source: string; files?: ProjectFile[] };
  * READMEs often point at files next to them: ![shot](screenshot.png) or [slides](deck.pptx).
  * Those relative links are pointed at the matching attached file.
  */
-function makeResolver(files: ProjectFile[]) {
+function makeResolver(files: LinkedFile[]) {
   const byName = new Map<string, string>();
   for (const file of files) byName.set(file.name.toLowerCase(), file.url);
   return (url: string): string | null => {

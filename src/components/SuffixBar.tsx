@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
+import { BASE } from '../lib/config';
 import { isValidSlug, toSlug, typingSlug } from '../lib/slug';
 
 export function SuffixBar({ autoFocus = false }: { autoFocus?: boolean }) {
   const navigate = useNavigate();
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
-  const host = typeof window !== 'undefined' ? window.location.host : '';
+  const host = typeof window !== 'undefined' ? window.location.host + BASE : '/';
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -22,7 +23,7 @@ export function SuffixBar({ autoFocus = false }: { autoFocus?: boolean }) {
   return (
     <form className="suffix" onSubmit={submit}>
       <label className="suffix-field">
-        <span className="suffix-host">{host}/</span>
+        <span className="suffix-host">{host}</span>
         <input
           className="suffix-input"
           value={value}

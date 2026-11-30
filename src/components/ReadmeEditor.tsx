@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react';
 import { Eye, FileUp, PencilLine } from 'lucide-react';
-import type { ProjectFile } from '../types';
+import type { LinkedFile } from '../types';
 import { Markdown } from './Markdown';
 
 type Props = {
   value: string;
   onChange: (value: string) => void;
-  files?: ProjectFile[];
+  files?: LinkedFile[];
   onSaveShortcut?: () => void;
 };
 
